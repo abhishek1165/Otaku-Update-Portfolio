@@ -15,11 +15,9 @@ import {
   Globe,
   House,
   Mail,
-  Minus,
   Moon,
   Pause,
   Play,
-  Plus,
   Send,
   Settings,
   Sun,
@@ -47,6 +45,77 @@ const navSections = [
 ] as const;
 
 const heroRoles = ["Abhishek", "Developer", "DevOps"];
+
+/**
+ * Width-clipping word rotator matching Isak's `.animationtext.clip .cd-words-wrapper`:
+ * smoothly reveals width 0 -> full text width, pauses, collapses back to 0, then swaps word.
+ */
+function ClipWordRotator({
+  words,
+  reducedMotion,
+}: {
+  words: string[];
+  reducedMotion: boolean;
+}) {
+  const [index, setIndex] = useState(0);
+  const [widthPx, setWidthPx] = useState<number | "auto">("auto");
+  const measureRef = useRef<HTMLSpanElement>(null);
+
+  useEffect(() => {
+    if (reducedMotion) {
+      setIndex(0);
+      setWidthPx("auto");
+      return;
+    }
+
+    let cancelled = false;
+    let t1: number;
+    let t2: number;
+
+    const runCycle = (idx: number) => {
+      if (cancelled) return;
+      const targetW = measureRef.current?.offsetWidth ?? 140;
+      setWidthPx(targetW);
+
+      t1 = window.setTimeout(() => {
+        if (cancelled) return;
+        setWidthPx(0);
+        t2 = window.setTimeout(() => {
+          if (cancelled) return;
+          const next = (idx + 1) % words.length;
+          setIndex(next);
+        }, 560);
+      }, 1900);
+    };
+
+    const raf = window.requestAnimationFrame(() => runCycle(index));
+
+    return () => {
+      cancelled = true;
+      window.cancelAnimationFrame(raf);
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+    };
+  }, [index, words, reducedMotion]);
+
+  return (
+    <span className="inline-flex items-baseline align-bottom">
+      <span
+        ref={measureRef}
+        aria-hidden="true"
+        className="pointer-events-none invisible fixed -left-[9999px] whitespace-nowrap text-[28px] font-medium tracking-[-0.02em] sm:text-[32px]"
+      >
+        {words[index]}
+      </span>
+      <span
+        className="isak-clip-wrap text-white"
+        style={{ width: widthPx === "auto" ? "auto" : `${widthPx}px` }}
+      >
+        <span>{words[index]}</span>
+      </span>
+    </span>
+  );
+}
 
 const stackMarquee = [
   "React",
@@ -174,15 +243,19 @@ export default function VideoPortfolioHome({
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const experienceRef = useRef<HTMLElement>(null);
+  const workDeckRef = useRef<HTMLDivElement>(null);
+  const ribbonPathRef = useRef<SVGPathElement>(null);
 
   const [isMobile, setIsMobile] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(false);
   const [isVideoPaused, setIsVideoPaused] = useState(false);
   const [activeSection, setActiveSection] = useState<string>("intro");
   const [activeWorkIndex, setActiveWorkIndex] = useState<number | null>(null);
-  const [roleIndex, setRoleIndex] = useState(0);
   const [openSkill, setOpenSkill] = useState<string>("frontend");
   const [timelineProgress, setTimelineProgress] = useState(0.32);
+  const [ribbonDrawn, setRibbonDrawn] = useState(false);
+  const [projectCounter, setProjectCounter] = useState(6);
+  const [monthCounter, setMonthCounter] = useState(6);
   const [dateLabel, setDateLabel] = useState<string>("");
   const [timeLabel, setTimeLabel] = useState<string>("");
   const [currentTheme, setCurrentTheme] = useState<"dark" | "light">("dark");
@@ -242,16 +315,70 @@ export default function VideoPortfolioHome({
     if (key) emailjs.init(key);
   }, []);
 
+  // Ribbon SVG stroke draw-in + Hero counter count-up + Scroll reveal observer
   useEffect(() => {
+    const path = ribbonPathRef.current;
+    if (path) {
+      const len = Math.ceil(path.getTotalLength());
+      path.style.setProperty("--scribble-len", `${len}`);
+    }
+
     if (reducedMotion) {
-      setRoleIndex(0);
+      setRibbonDrawn(true);
+      setProjectCounter(6);
+      setMonthCounter(6);
+    } else {
+      const drawTimer = window.setTimeout(() => setRibbonDrawn(true), 120);
+      const start = performance.now();
+      const duration = 1100;
+      let raf = 0;
+
+      const tick = (now: number) => {
+        const progress = Math.min((now - start) / duration, 1);
+        const eased = 1 - Math.pow(1 - progress, 3);
+        setProjectCounter(Math.max(1, Math.round(eased * 6)));
+        setMonthCounter(Math.max(1, Math.round(eased * 6)));
+        if (progress < 1) raf = window.requestAnimationFrame(tick);
+      };
+      raf = window.requestAnimationFrame(tick);
+
+      return () => {
+        window.clearTimeout(drawTimer);
+        window.cancelAnimationFrame(raf);
+      };
+    }
+  }, [reducedMotion]);
+
+  useEffect(() => {
+    const targets = Array.from(document.querySelectorAll<HTMLElement>(".reveal-blur, .reveal-up"));
+    if (reducedMotion || typeof IntersectionObserver === "undefined") {
+      targets.forEach((el) => el.classList.add("is-visible"));
       return;
     }
-    const id = window.setInterval(() => {
-      setRoleIndex((prev) => (prev + 1) % heroRoles.length);
-    }, 2600);
-    return () => window.clearInterval(id);
-  }, [reducedMotion]);
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            entry.target.classList.add("is-visible");
+            observer.unobserve(entry.target);
+          }
+        });
+      },
+      { threshold: 0.14, rootMargin: "0px 0px -40px 0px" }
+    );
+
+    targets.forEach((el) => {
+      const rect = el.getBoundingClientRect();
+      if (rect.top < window.innerHeight * 0.92) {
+        el.classList.add("is-visible");
+      } else {
+        observer.observe(el);
+      }
+    });
+
+    return () => observer.disconnect();
+  }, []);
 
   const showVideoElement = !isMobile && !reducedMotion;
 
@@ -284,17 +411,19 @@ export default function VideoPortfolioHome({
         setTimelineProgress(passed);
       }
 
-      if (window.innerWidth >= 992) {
-        const workCards = document.querySelectorAll<HTMLElement>("[data-work-card]");
+      if (window.innerWidth >= 992 && workDeckRef.current) {
+        const deckRect = workDeckRef.current.getBoundingClientRect();
+        const workCards = workDeckRef.current.querySelectorAll<HTMLElement>("[data-work-card]");
         let foundIndex: number | null = null;
-        const mid = window.innerHeight * 0.45;
-        workCards.forEach((card) => {
-          const r = card.getBoundingClientRect();
-          if (r.top <= mid && r.bottom >= window.innerHeight * 0.18) {
-            const idx = Number(card.dataset.workCard);
-            if (!Number.isNaN(idx)) foundIndex = idx;
-          }
-        });
+        if (deckRect.top <= window.innerHeight * 0.62 && deckRect.bottom >= 260) {
+          const trigger = window.innerHeight * 0.48;
+          workCards.forEach((card, idx) => {
+            if (card.getBoundingClientRect().top <= trigger) {
+              foundIndex = idx;
+            }
+          });
+          if (foundIndex === null) foundIndex = 0;
+        }
         setActiveWorkIndex(foundIndex);
       } else {
         setActiveWorkIndex(null);
@@ -310,7 +439,7 @@ export default function VideoPortfolioHome({
     };
   }, []);
 
-  const activeWorkCard = activeWorkIndex !== null ? highlights[activeWorkIndex] : null;
+  const isWorkActive = activeWorkIndex !== null;
 
   async function handleContactSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -400,23 +529,17 @@ export default function VideoPortfolioHome({
         <span className="isak-tool-tip">Theme &amp; Accent</span>
       </button>
 
-      {/* 3. FIXED LEFT PROFILE CARD (DESKTOP) / INTRO FIRST (MOBILE) */}
-      <aside className="isak-sidebar-user" aria-label="Abhishek Kachhap profile">
+      {/* 3. FIXED LEFT PROFILE CARD (DESKTOP — slides up/out when Work Deck is active) / INTRO FIRST (MOBILE) */}
+      <aside
+        className={`isak-sidebar-user ${isWorkActive ? "is-hidden-for-work" : ""}`}
+        aria-label="Abhishek Kachhap profile"
+      >
         <div className="isak-card-wrap">
           <div className="isak-card-inner">
             <img
-              src={activeWorkCard ? activeWorkCard.previewImage : "/luffy.png"}
-              alt={
-                activeWorkCard
-                  ? `${activeWorkCard.project.title} preview`
-                  : "Abhishek Kachhap portrait"
-              }
+              src="/luffy.png"
+              alt="Abhishek Kachhap portrait"
               className="isak-card-img"
-              style={
-                activeWorkCard
-                  ? { filter: "blur(10px) brightness(0.42)", transform: "scale(1.08)" }
-                  : undefined
-              }
             />
             <div className="isak-card-scrim" />
 
@@ -456,11 +579,7 @@ export default function VideoPortfolioHome({
                 </svg>
               </Link>
 
-              <ul
-                className="grid gap-2.5 transition-opacity duration-300"
-                style={{ opacity: activeWorkCard ? 0.35 : 1 }}
-                aria-label="Social profiles"
-              >
+              <ul className="grid gap-2.5" aria-label="Social profiles">
                 {socials.map((soc) => (
                   <li key={soc.label}>
                     <a
@@ -480,30 +599,105 @@ export default function VideoPortfolioHome({
               </ul>
             </div>
 
-            {/* Card Bottom Copy: Profile OR Morphed Work Showcase */}
+            {/* Card Bottom Copy: Profile */}
             <div className="relative z-10 p-6 sm:p-8">
-              {activeWorkCard ? (
-                <div className="space-y-4">
+              <p className="mb-3 inline-flex items-center gap-2 text-xs font-medium text-white/80 sm:hidden">
+                <span className="isak-dot" />
+                <span>Available for Work</span>
+              </p>
+
+              <h2 className="text-[28px] font-medium leading-[1.12] tracking-[-0.02em] text-white sm:text-[32px]">
+                Hey, I&apos;m <ClipWordRotator words={heroRoles} reducedMotion={reducedMotion} />
+              </h2>
+
+              <p className="mt-3 text-sm leading-relaxed text-white/60">
+                I build full-stack web apps, AI workflows, and containerized pipelines,
+                relocating to Bangalore.
+              </p>
+
+              <div className="my-6 h-px w-full bg-white/10" />
+
+              <div className="flex flex-wrap items-center gap-5">
+                <Link href="/contact" className="tf-btn-action">
+                  <span className="ic-wrap ic-wrap-lead">
+                    <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
+                  </span>
+                  <span className="text">Let&apos;s talk</span>
+                  <span className="ic-wrap ic-wrap-trail">
+                    <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
+                  </span>
+                </Link>
+
+                <a
+                  href="/Resume.pdf"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2 text-sm text-white/75 transition-colors hover:text-[var(--portfolio-accent)]"
+                >
+                  <FileText className="h-4 w-4" aria-hidden="true" />
+                  <span>Download CV</span>
+                </a>
+              </div>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      {/* 3B. INDEPENDENT FIXED WORK SHOWCASE OVERLAYS (.wg-work .wrap.active on desktop) */}
+      {highlights.map((item, idx) => {
+        const active = activeWorkIndex === idx;
+        return (
+          <aside
+            key={item.project.slug}
+            className={`isak-work-left-panel ${active ? "is-active" : ""}`}
+            aria-hidden={!active}
+            aria-label={`${item.project.title} showcase details`}
+          >
+            <div className="isak-card-wrap">
+              <div className="isak-card-inner">
+                <img
+                  src={item.previewImage}
+                  alt=""
+                  className="isak-card-img"
+                  style={{ filter: "blur(12px) brightness(0.42)", transform: "scale(1.08)" }}
+                />
+                <div className="isak-card-scrim" />
+
+                <div className="relative z-10 flex items-start justify-between p-6 sm:p-7">
+                  <span className="flex h-10 w-10 items-center justify-center rounded-xl text-white/90">
+                    <svg viewBox="0 0 46 38" className="h-9 w-10" aria-hidden="true">
+                      <path
+                        d="M5 30L13 10h4.2L25.2 30h-4.4l-1.6-4.4h-8.1L9.4 30H5zm7.4-8h5.5L15.1 14.3 12.4 22zM26.5 10h4v8.8L37 10h4.8l-7.1 9.2L42 30h-4.9l-5.3-8.1-1.3 1.6V30h-4V10z"
+                        fill="currentColor"
+                        opacity="0.92"
+                      />
+                      <circle cx="35" cy="8" r="3" fill="var(--portfolio-accent)" />
+                    </svg>
+                  </span>
+                  <span className="font-mono text-xs text-white/55">{item.number}</span>
+                </div>
+
+                <div className="relative z-10 space-y-4 p-6 sm:p-8">
                   <h2 className="text-[32px] font-medium leading-[1.12] tracking-[-0.02em] text-white">
-                    {activeWorkCard.project.title}
+                    {item.project.title}
                   </h2>
-                  <p className="text-sm leading-relaxed text-white/60">
-                    {activeWorkCard.project.description}
+                  <p className="text-sm leading-relaxed text-white/65">
+                    {item.project.description}
                   </p>
 
                   <div className="space-y-2.5 pt-2 text-sm">
                     <div>
                       <span className="block text-xs text-white/45">Year</span>
-                      <span className="text-lg font-medium text-white">{activeWorkCard.year}</span>
+                      <span className="text-lg font-medium text-white">{item.year}</span>
                     </div>
                     <div>
                       <span className="block text-xs text-white/45">Focus</span>
-                      <span className="text-lg font-medium text-white">{activeWorkCard.role}</span>
+                      <span className="text-lg font-medium text-white">{item.role}</span>
                     </div>
                   </div>
 
                   <div className="flex flex-wrap gap-2 pt-1">
-                    {activeWorkCard.project.tags.slice(0, 3).map((tag) => (
+                    {item.project.tags.slice(0, 3).map((tag) => (
                       <span
                         key={tag}
                         className="rounded-full border border-white/10 bg-black/50 px-3 py-1 text-xs text-white/85"
@@ -517,7 +711,8 @@ export default function VideoPortfolioHome({
 
                   <div className="flex items-center justify-between gap-3">
                     <Link
-                      href={`/projects/${activeWorkCard.project.slug}`}
+                      href={`/projects/${item.project.slug}`}
+                      tabIndex={active ? undefined : -1}
                       className="tf-btn-action style-white"
                     >
                       <span className="ic-wrap ic-wrap-lead">
@@ -529,60 +724,14 @@ export default function VideoPortfolioHome({
                       </span>
                     </Link>
 
-                    <span className="font-mono text-sm text-white/60">
-                      {activeWorkCard.number}
-                    </span>
+                    <span className="font-mono text-sm text-white/60">{item.number}</span>
                   </div>
                 </div>
-              ) : (
-                <div>
-                  <p className="mb-3 inline-flex items-center gap-2 text-xs font-medium text-white/80 sm:hidden">
-                    <span className="isak-dot" />
-                    <span>Available for Work</span>
-                  </p>
-
-                  <h2 className="text-[28px] font-medium leading-[1.12] tracking-[-0.02em] text-white sm:text-[32px]">
-                    Hey, I&apos;m{" "}
-                    <span className="text-white">
-                      {heroRoles[roleIndex]}
-                      <span className="isak-cursor-bar" aria-hidden="true" />
-                    </span>
-                  </h2>
-
-                  <p className="mt-3 text-sm leading-relaxed text-white/60">
-                    I build full-stack web apps, AI workflows, and containerized pipelines,
-                    relocating to Bangalore.
-                  </p>
-
-                  <div className="my-6 h-px w-full bg-white/10" />
-
-                  <div className="flex flex-wrap items-center gap-5">
-                    <Link href="/contact" className="tf-btn-action">
-                      <span className="ic-wrap ic-wrap-lead">
-                        <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
-                      </span>
-                      <span className="text">Let&apos;s talk</span>
-                      <span className="ic-wrap ic-wrap-trail">
-                        <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
-                      </span>
-                    </Link>
-
-                    <a
-                      href="/Resume.pdf"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-2 text-sm text-white/75 transition-colors hover:text-[var(--portfolio-accent)]"
-                    >
-                      <FileText className="h-4 w-4" aria-hidden="true" />
-                      <span>Download CV</span>
-                    </a>
-                  </div>
-                </div>
-              )}
+              </div>
             </div>
-          </div>
-        </div>
-      </aside>
+          </aside>
+        );
+      })}
 
       {/* 4. RIGHT FLOATING RAIL (.sidebar-tools pst-v1) */}
       <aside className="isak-tools-rail" aria-label="Section navigation and controls">
@@ -712,7 +861,7 @@ export default function VideoPortfolioHome({
           <div className="relative my-6 flex h-56 items-center justify-center sm:my-8 sm:h-64">
             <svg
               viewBox="0 0 700 220"
-              className="pointer-events-none h-full w-full"
+              className={`isak-scribble pointer-events-none h-full w-full ${ribbonDrawn ? "is-drawn" : ""}`}
               aria-hidden="true"
             >
               <defs>
@@ -725,6 +874,7 @@ export default function VideoPortfolioHome({
                 </linearGradient>
               </defs>
               <path
+                ref={ribbonPathRef}
                 d="M 15 118 C 125 148, 225 74, 335 72 C 445 70, 505 138, 435 184 C 370 225, 315 170, 365 112 C 425 46, 565 76, 685 116"
                 fill="none"
                 stroke="url(#ribbonFade)"
@@ -762,13 +912,13 @@ export default function VideoPortfolioHome({
           <div className="flex flex-wrap items-center gap-12 sm:gap-16">
             <div>
               <div className="font-display text-5xl font-medium tracking-tight text-[var(--stage-text)]">
-                6+
+                {projectCounter}+
               </div>
               <p className="mt-1.5 text-xs text-[var(--stage-text-56)]">Shipped Full-Stack Apps</p>
             </div>
             <div>
               <div className="font-display text-5xl font-medium tracking-tight text-[var(--stage-text)]">
-                6 mo
+                {monthCounter} mo
               </div>
               <p className="mt-1.5 text-xs text-[var(--stage-text-56)]">Jungle Works Internship</p>
             </div>
@@ -839,11 +989,11 @@ export default function VideoPortfolioHome({
             About
           </span>
 
-          <h2 className="isak-s-title mt-7">
+          <h2 className="isak-s-title reveal-blur mt-7">
             Building full-stack software with clarity, speed, and production reliability
           </h2>
 
-          <div className="mt-6 max-w-[54ch] space-y-5 text-[15px] leading-relaxed text-[var(--stage-text-56)]">
+          <div className="reveal-up mt-6 max-w-[54ch] space-y-5 text-[15px] leading-relaxed text-[var(--stage-text-56)]">
             <p>
               I&apos;m Abhishek Kachhap, a final-year B.E. Computer Science student relocating to
               Bangalore. I build MERN and FastAPI applications and go deep on Docker, Kubernetes,
@@ -991,10 +1141,10 @@ export default function VideoPortfolioHome({
         </section>
 
         {/* =====================================================
-            SELECTED WORK (IMAGE-LED HIGHLIGHTS + EVENT SNAP DEMO)
+            SELECTED WORK (ISAK STICKY CARD DECK + EVENT SNAP DEMO)
             ===================================================== */}
         <section id="work" className="isak-section-block">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="isak-work-header-sticky flex flex-wrap items-center justify-between gap-3">
             <span className="isak-sect-tag">
               <FolderGit2 className="h-3.5 w-3.5" aria-hidden="true" />
               Work Highlights
@@ -1007,57 +1157,62 @@ export default function VideoPortfolioHome({
             </Link>
           </div>
 
-          <div className="mt-8 space-y-10">
+          {/* Sticky Card Stacking Deck: Event Snap -> TaskFlow -> MultiMovies */}
+          <div ref={workDeckRef} className="isak-work-deck mt-8">
             {highlights.map((item, idx) => {
               const { project } = item;
               return (
-                <div key={project.slug} data-work-card={idx} className="space-y-5">
-                  {/* Image-led showcase card matching Isak's full-bleed rounded screenshot frames */}
+                <div
+                  key={project.slug}
+                  data-work-card={idx}
+                  className="isak-sticky-item space-y-4"
+                >
                   <div className="isak-work-shot group">
-                    <Link href={`/projects/${project.slug}`} className="block">
-                      <img
-                        src={item.previewImage}
-                        alt={`${project.title} showcase`}
-                        className="aspect-[16/10] w-full object-cover object-top transition-transform duration-500 group-hover:scale-[1.02]"
-                      />
-                    </Link>
+                    <div className="isak-work-shot-inner">
+                      <Link href={`/projects/${project.slug}`} className="block">
+                        <img
+                          src={item.previewImage}
+                          alt={`${project.title} showcase`}
+                          className="aspect-[16/10] w-full object-cover object-top transition-transform duration-500 group-hover:scale-[1.02]"
+                        />
+                      </Link>
 
-                    {/* Minimal floating footer bar inside image for direct desktop/mobile links */}
-                    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 bg-black/75 px-5 py-3.5 backdrop-blur-md">
-                      <div>
-                        <span className="font-mono text-[11px] uppercase tracking-wider text-white/55">
-                          {item.number} · {item.role}
-                        </span>
-                        <h3 className="text-base font-medium text-white">{project.title}</h3>
-                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 bg-black/80 px-5 py-3.5 backdrop-blur-md">
+                        <div>
+                          <span className="font-mono text-[11px] uppercase tracking-wider text-white/55">
+                            {item.number} · {item.role}
+                          </span>
+                          <h3 className="text-base font-medium text-white">{project.title}</h3>
+                        </div>
 
-                      <div className="flex flex-wrap items-center gap-4 text-xs font-medium">
-                        <Link
-                          href={`/projects/${project.slug}`}
-                          className="text-[var(--portfolio-accent)] hover:underline"
-                        >
-                          Case study ↗
-                        </Link>
-                        {project.links.visit && (
-                          <a
-                            href={project.links.visit}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="text-white/75 hover:text-[var(--portfolio-accent)]"
+                        <div className="flex flex-wrap items-center gap-4 text-xs font-medium">
+                          <Link
+                            href={`/projects/${project.slug}`}
+                            className="text-[var(--portfolio-accent)] hover:underline"
                           >
-                            Live demo ↗
-                          </a>
-                        )}
-                        {project.links.github && (
-                          <a
-                            href={project.links.github}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="text-white/75 hover:text-[var(--portfolio-accent)]"
-                          >
-                            GitHub ↗
-                          </a>
-                        )}
+                            Case study ↗
+                          </Link>
+                          {project.links.visit && (
+                            <a
+                              href={project.links.visit}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-white/75 hover:text-[var(--portfolio-accent)]"
+                            >
+                              Live demo ↗
+                            </a>
+                          )}
+                          {project.links.github && (
+                            <a
+                              href={project.links.github}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-white/75 hover:text-[var(--portfolio-accent)]"
+                            >
+                              GitHub ↗
+                            </a>
+                          )}
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -1078,16 +1233,14 @@ export default function VideoPortfolioHome({
                       ))}
                     </div>
                   </div>
-
-                  {/* Event Snap Interactive Demo cleanly available right beneath Event Snap */}
-                  {project.slug === "event-snap" && (
-                    <div id="event-snap-demo" className="scroll-mt-16">
-                      <EventSnapDemo image={project.image} />
-                    </div>
-                  )}
                 </div>
               );
             })}
+          </div>
+
+          {/* Interactive Event Snap Demo right beneath the sticky deck */}
+          <div id="event-snap-demo" className="mt-10 scroll-mt-20">
+            <EventSnapDemo image={eventSnap.image} />
           </div>
         </section>
 
@@ -1123,22 +1276,18 @@ export default function VideoPortfolioHome({
                       {group.title}
                     </span>
                     <span className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full border border-[var(--stage-line)] text-[var(--stage-text-56)]">
-                      {isExpanded ? (
-                        <Minus className="h-4 w-4" aria-hidden="true" />
-                      ) : (
-                        <Plus className="h-4 w-4" aria-hidden="true" />
-                      )}
+                      <span className="isak-plus-icon" data-open={isExpanded ? "true" : "false"} aria-hidden="true" />
                     </span>
                   </button>
 
                   {isExpanded && (
-                    <div className="mt-6 space-y-5">
-                      {/* Dual layered rounded preview thumbs matching Isak's Services visual */}
-                      <div className="flex items-center gap-3">
+                    <div className="isak-service-panel mt-6 space-y-5">
+                      {/* Dual layered rounded preview thumbs with hover fan-out matching Isak's Services visual */}
+                      <div className="isak-service-thumbs">
                         {group.thumbs.map((src) => (
                           <div
                             key={src}
-                            className="h-28 w-44 overflow-hidden rounded-2xl border border-[var(--stage-line)] bg-[var(--stage-surface)] p-1 shadow-md sm:h-36 sm:w-56"
+                            className="isak-service-thumb h-28 w-44 overflow-hidden rounded-2xl border border-[var(--stage-line)] bg-[var(--stage-surface)] p-1 shadow-md sm:h-36 sm:w-56"
                           >
                             <img
                               src={src}
@@ -1180,7 +1329,7 @@ export default function VideoPortfolioHome({
             Contact
           </span>
 
-          <h2 className="isak-s-title mt-7 text-[var(--stage-text)]">
+          <h2 className="isak-s-title reveal-blur mt-7 text-[var(--stage-text)]">
             If you have a general or project enquiry, please drop me an email or fill the form -
             available now
           </h2>
