@@ -314,13 +314,15 @@ export default function VideoPortfolioHome({
 
   async function handleContactSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (sending) return;
     setSending(true);
 
     const serviceId = process.env.NEXT_PUBLIC_EMAILJS_SERVICE_ID;
     const templateId = process.env.NEXT_PUBLIC_EMAILJS_TEMPLATE_ID;
+    const publicKey = process.env.NEXT_PUBLIC_EMAILJS_PUBLIC_KEY;
 
     try {
-      if (!serviceId || !templateId) {
+      if (!serviceId || !templateId || !publicKey) {
         window.location.href = `mailto:abhishekkachhap9471@gmail.com?subject=${encodeURIComponent(
           "Portfolio Inquiry"
         )}&body=${encodeURIComponent(
@@ -332,18 +334,25 @@ export default function VideoPortfolioHome({
         return;
       }
 
-      await emailjs.send(serviceId, templateId, {
-        from_name: formState.name,
-        from_email: formState.email,
-        subject: "Portfolio Inquiry",
-        message: formState.message,
-      });
+      await emailjs.send(
+        serviceId,
+        templateId,
+        {
+          from_name: formState.name.trim(),
+          from_email: formState.email.trim(),
+          reply_to: formState.email.trim(),
+          subject: "Portfolio Inquiry",
+          message: formState.message.trim(),
+        },
+        { publicKey }
+      );
 
       toast.success("Message sent!", {
         description: "Thanks for reaching out — I'll reply soon.",
       });
       setFormState({ name: "", email: "", message: "" });
-    } catch {
+    } catch (error) {
+      console.error("EmailJS send error:", error);
       toast.error("Could not send via form", {
         description: "Please email me directly at abhishekkachhap9471@gmail.com.",
       });

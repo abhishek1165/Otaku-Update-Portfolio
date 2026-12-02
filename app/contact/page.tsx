@@ -33,18 +33,20 @@ const ContactPage = () => {
     const templateParams={
       from_name: formData.name,
       from_email: formData.email,
+      reply_to: formData.email,
       subject: formData.subject,
       message: formData.message,
     };
 
     const serviceId = process.env.NEXT_PUBLIC_EMAILJS_SERVICE_ID;
     const templateId = process.env.NEXT_PUBLIC_EMAILJS_TEMPLATE_ID;
+    const publicKey = process.env.NEXT_PUBLIC_EMAILJS_PUBLIC_KEY;
 
     try{
-      if(!serviceId || !templateId){
-        throw new Error("Service ID or Template ID is not defined");
+      if(!serviceId || !templateId || !publicKey){
+        throw new Error("EmailJS environment variables are not defined");
       }
-      await emailjs.send(serviceId, templateId, templateParams);
+      await emailjs.send(serviceId, templateId, templateParams, { publicKey });
       toast.success("Message sent!", {
         description: "I'll get back to you as soon as possible.",
         duration: 4000,
