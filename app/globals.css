@@ -753,6 +753,46 @@ html {
   }
 }
 
+.landing-link-cursor {
+  display: none;
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .landing-link-cursor {
+    display: grid;
+    place-items: center;
+    position: fixed;
+    z-index: 9999;
+    top: 0;
+    left: 0;
+    width: 40px;
+    height: 40px;
+    background:
+      radial-gradient(ellipse at 25% 14%, #fff 0%, transparent 23%),
+      conic-gradient(from 30deg at 62% 40%, #dafaff99 0deg 55deg,
+        #a5c4ff55 55deg 145deg, #fff9 145deg 220deg,
+        #d6bfff66 220deg 285deg, #fff8 285deg),
+      rgb(232 247 255 / 56%);
+    border: 1px solid rgb(255 255 255 / 85%);
+    box-shadow: inset -1px -2px 3px #7994ba66, 0 2px 7px #14263e35;
+    color: #112136;
+    border-radius: 50%;
+    pointer-events: none;
+    transform: scale(0.25);
+    opacity: 0;
+    transition: transform 180ms ease-out, opacity 120ms ease-out;
+  }
+
+  a[data-ring-cursor], a[data-ring-cursor] * {
+    cursor: none;
+  }
+
+  .landing-link-cursor[data-visible] {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
 /* Hero Display Title & Highlight Pills */
 .isak-intro-title {
   font-family: var(--font-display), var(--font-geist-sans), sans-serif;
@@ -781,7 +821,7 @@ html {
   border-radius: 999px;
   background: linear-gradient(180deg, var(--portfolio-accent) 0%, color-mix(in srgb, var(--portfolio-accent) 40%, transparent) 100%);
   transform-origin: left center;
-  animation: pill-sweep 0.65s cubic-bezier(0.22, 1, 0.36, 1) 0.1s both;
+  animation: pill-sweep 400ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 :root[data-theme="light"] .isak-pill-green {
@@ -806,7 +846,7 @@ html {
   border-radius: 999px;
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.2) 0%, rgba(255, 255, 255, 0.04) 100%);
   transform-origin: left center;
-  animation: pill-sweep 0.65s cubic-bezier(0.22, 1, 0.36, 1) 0.28s both;
+  animation: pill-sweep 400ms cubic-bezier(0.22, 1, 0.36, 1) 60ms both;
 }
 
 :root[data-theme="light"] .isak-pill-dark::after {

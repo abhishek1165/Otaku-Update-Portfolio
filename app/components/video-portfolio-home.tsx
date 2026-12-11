@@ -46,6 +46,53 @@ const navSections = [
 
 const heroRoles = ["Abhishek", "Developer", "DevOps"];
 
+function LandingLinkCursor() {
+  const cursorRef = useRef<HTMLSpanElement>(null);
+
+  useEffect(() => {
+    const cursor = cursorRef.current;
+    if (!cursor) return;
+    let activeLink: Element | null = null;
+    const findLink = (target: EventTarget | null) =>
+      target instanceof Element ? target.closest("a[data-project-cursor]") : null;
+    function hide() {
+      activeLink?.removeAttribute("data-ring-cursor");
+      activeLink = null;
+      cursorRef.current?.removeAttribute("data-visible");
+    }
+    const track = (event: PointerEvent) => {
+      const link = event.pointerType === "mouse" ? findLink(event.target) : null;
+      if (link !== activeLink) hide();
+      if (!link) return;
+      cursor.style.translate = `calc(${event.clientX}px - 50%) calc(${event.clientY}px - 50%)`;
+      if (link === activeLink) return;
+      activeLink = link;
+      link.setAttribute("data-ring-cursor", "");
+      cursor.setAttribute("data-visible", "");
+    };
+    const leave = (event: PointerEvent) => {
+      if (activeLink && findLink(event.relatedTarget) !== activeLink) hide();
+    };
+    document.addEventListener("pointerover", track, true);
+    document.addEventListener("pointermove", track, true);
+    document.addEventListener("pointerout", leave, true);
+    window.addEventListener("blur", hide);
+    return () => {
+      document.removeEventListener("pointerover", track, true);
+      document.removeEventListener("pointermove", track, true);
+      document.removeEventListener("pointerout", leave, true);
+      window.removeEventListener("blur", hide);
+      hide();
+    };
+  }, []);
+
+  return (
+    <span ref={cursorRef} className="landing-link-cursor" aria-hidden="true">
+      <ArrowUpRight className="h-4 w-4" />
+    </span>
+  );
+}
+
 /**
  * Width-clipping word rotator matching Isak's `.animationtext.clip .cd-words-wrapper`:
  * smoothly reveals width 0 -> full text width, pauses, collapses back to 0, then swaps word.
@@ -393,7 +440,9 @@ export default function VideoPortfolioHome({
   }, [isVideoPaused, showVideoElement]);
 
   useEffect(() => {
-    const handleScroll = () => {
+    let pendingFrame: number | null = null;
+    const measureScroll = () => {
+      pendingFrame = null;
       const triggerY = window.innerHeight * 0.4;
       let currentId = "intro";
       for (const sec of navSections) {
@@ -430,12 +479,19 @@ export default function VideoPortfolioHome({
       }
     };
 
-    handleScroll();
-    window.addEventListener("scroll", handleScroll, { passive: true });
-    window.addEventListener("resize", handleScroll);
+    const scheduleMeasurement = () => {
+      if (pendingFrame === null) {
+        pendingFrame = window.requestAnimationFrame(measureScroll);
+      }
+    };
+
+    measureScroll();
+    window.addEventListener("scroll", scheduleMeasurement, { passive: true });
+    window.addEventListener("resize", scheduleMeasurement);
     return () => {
-      window.removeEventListener("scroll", handleScroll);
-      window.removeEventListener("resize", handleScroll);
+      window.removeEventListener("scroll", scheduleMeasurement);
+      window.removeEventListener("resize", scheduleMeasurement);
+      if (pendingFrame !== null) window.cancelAnimationFrame(pendingFrame);
     };
   }, []);
 
@@ -492,6 +548,7 @@ export default function VideoPortfolioHome({
 
   return (
     <div className="isak-shell">
+      <LandingLinkCursor />
       {/* 1. FULL-SCREEN BACKGROUND VIDEO + STILL FALLBACK FOR MOBILE / REDUCED MOTION */}
       <div className="video-stage" aria-hidden="true">
         {showVideoElement ? (
@@ -712,6 +769,7 @@ export default function VideoPortfolioHome({
                   <div className="flex items-center justify-between gap-3">
                     <Link
                       href={`/projects/${item.project.slug}`}
+                      data-project-cursor=""
                       tabIndex={active ? undefined : -1}
                       className="tf-btn-action style-white"
                     >
@@ -1021,7 +1079,8 @@ export default function VideoPortfolioHome({
           <div className="mt-6">
             <Link
               href="/about"
-              className="inline-flex items-center gap-1 text-sm font-medium text-[var(--portfolio-accent)] hover:underline"
+              data-project-cursor=""
+              className="inline-flex items-center gap-1 text-sm font-medium text-[var(--portfolio-accent)] underline-offset-4 hover:underline focus-visible:underline"
             >
               Read my full story ↗
             </Link>
@@ -1133,6 +1192,7 @@ export default function VideoPortfolioHome({
           <div className="mt-8">
             <Link
               href="/experience"
+              data-project-cursor=""
               className="inline-flex items-center gap-1 text-sm font-medium text-[var(--portfolio-accent)] hover:underline"
             >
               View full experience timeline ↗
@@ -1151,6 +1211,7 @@ export default function VideoPortfolioHome({
             </span>
             <Link
               href="/projects"
+              data-project-cursor=""
               className="text-sm font-medium text-[var(--portfolio-accent)] hover:underline"
             >
               All 6 projects ↗
@@ -1255,6 +1316,7 @@ export default function VideoPortfolioHome({
             </span>
             <Link
               href="/tools"
+              data-project-cursor=""
               className="text-sm font-medium text-[var(--portfolio-accent)] hover:underline"
             >
               All 14 tools ↗
